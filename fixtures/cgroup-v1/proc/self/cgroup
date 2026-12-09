@@ -1,0 +1,4 @@
+12:pids:/system.slice/exemple.service
+11:memory:/system.slice/exemple.service
+4:cpu,cpuacct:/system.slice/exemple.service
+1:name=systemd:/system.slice/exemple.service

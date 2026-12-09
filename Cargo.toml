@@ -1,0 +1,15 @@
+[package]
+name = "rimwall"
+version = "0.1.0"
+edition = "2021"
+description = "Confinement probe: which enclosure surrounds a process, and which measurements are unreadable inside it"
+license = "Apache-2.0"
+repository = "https://github.com/subilmondesir/RIMWALL"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

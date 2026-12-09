@@ -1,0 +1,3 @@
+Name:	bash
+NoNewPrivs:	0
+Seccomp:	0

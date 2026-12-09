@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RIMWALL report",
+  "description": "Machine report of rimwall sonde --format json. schema_version follows semver: an incompatible change bumps the major version.",
+  "type": "object",
+  "required": ["schema_version", "tool", "version", "commit", "date", "mode", "scope", "cgroup", "enclosures", "measures", "findings", "summary", "limits", "sha256"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "tool": { "const": "rimwall" },
+    "version": { "type": "string" },
+    "commit": { "type": "string" },
+    "date": { "type": "string" },
+    "mode": { "enum": ["reel", "fixture"] },
+    "scope": { "type": "string" },
+    "cgroup": { "enum": ["v1", "v2", "hybride", "absent"] },
+    "enclosures": { "type": "array", "items": { "type": "object", "required": ["kind", "detail", "evidence"], "properties": { "kind": { "enum": ["snap", "flatpak", "conteneur", "apparmor", "selinux"] }, "detail": { "type": "string" }, "evidence": { "type": "object" } } } },
+    "measures": { "type": "array", "items": { "type": "object", "required": ["id", "state", "value", "cause", "reads"], "properties": { "id": { "enum": ["memoire_limite", "memoire_vue", "cpu_quota", "pids_limite"] }, "state": { "enum": ["fiable", "illisible", "absent", "fausse_probable"] }, "value": { "type": ["string", "null"] }, "cause": { "type": ["string", "null"] }, "reads": { "type": "array" } } } },
+    "findings": { "type": "array", "items": { "type": "object", "required": ["id", "severity", "title", "resource", "evidence", "remediation", "replay"], "properties": { "id": { "pattern": "^RIMWALL-[0-9]{3}$" }, "severity": { "enum": ["critical", "high", "medium", "low", "info"] }, "title": { "type": "string" }, "resource": { "type": "string" }, "evidence": { "type": "string" }, "remediation": { "type": "string" }, "replay": { "type": "string" } } } },
+    "summary": { "type": "object", "required": ["findings", "by_severity", "measures"] },
+    "limits": { "type": "array", "items": { "type": "string" } },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

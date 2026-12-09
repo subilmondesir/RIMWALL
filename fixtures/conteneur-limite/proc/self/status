@@ -1,0 +1,3 @@
+Name:	app
+NoNewPrivs:	1
+Seccomp:	2

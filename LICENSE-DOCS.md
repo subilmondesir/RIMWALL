@@ -1,0 +1,4 @@
+# Licence de la documentation / Documentation license
+
+**FR.** Les README, schémas, visuels et textes de documentation de RIMWALL sont publiés sous **Creative Commons Attribution 4.0 International (CC BY 4.0)** : https://creativecommons.org/licenses/by/4.0/legalcode.fr — attribution : « RIMWALL, XARKEZION (Subil Mondesir Tahou), https://github.com/subilmondesir/RIMWALL ». **Exception** : le nom, le logo et l'identité visuelle ne sont pas licenciés (TRADEMARKS.md). Le **code** est sous Apache-2.0 (LICENSE).
+**EN.** READMEs, diagrams, visuals and documentation text of RIMWALL are published under **Creative Commons Attribution 4.0 International (CC BY 4.0)**: https://creativecommons.org/licenses/by/4.0/legalcode — attribution: "RIMWALL, XARKEZION (Subil Mondesir Tahou), https://github.com/subilmondesir/RIMWALL". **Exception**: name, logo and visual identity are not licensed (TRADEMARKS.md). The **code** is Apache-2.0 (LICENSE).

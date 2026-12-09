@@ -1,0 +1,5 @@
+[Application]
+name=org.exemple.App
+
+[Instance]
+flatpak-version=1.15.0

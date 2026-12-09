@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verif:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Action épinglée par empreinte de commit (v7.0.1) ; la chaîne Rust est celle du lanceur, mise à jour par rustup (aucune action tierce).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Chaîne Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt --target x86_64-unknown-linux-musl && rustup default stable
+      - name: Formatage
+        run: cargo fmt --check
+      - name: Analyse statique (clippy, avertissements = échec)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Binaire statique
+        run: cargo build --locked --release --target x86_64-unknown-linux-musl && ./target/x86_64-unknown-linux-musl/release/rimwall version
+      - name: Mutants (les tests tuent-ils leurs mutants ?)
+        run: bash tests/mutants.sh

@@ -287,7 +287,7 @@ fn a2a_carte_competence_refus_et_boucle_locale_seulement() {
     assert_eq!(
         http(
             port,
-            "GET / HTTP/1.1\r\nHost: l\r\nConnection: close\r\n\r\n"
+            "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
         )
         .0,
         405
@@ -321,4 +321,98 @@ fn a2a_jeton_exige_quand_il_est_defini() {
     );
     let _ = p.kill();
     let _ = p.wait();
+}
+
+const SONDE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"parts":[{"kind":"text","text":"sonde"}]}}}"#;
+
+/// Un navigateur ouvert sur une page hostile peut viser 127.0.0.1 (« DNS rebinding ») : l'en-tête Host ou Origin qui n'est pas local est refusé (403),
+/// sans aucune analyse, même quand le corps est une requête valide.
+#[test]
+fn a2a_refuse_un_hote_ou_une_origine_non_locale() {
+    let h = home();
+    let (mut p, port) = a2a(&h, &[]);
+    let requete = |entetes: &str| {
+        http(port, &format!("POST / HTTP/1.1\r\n{entetes}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{SONDE}", SONDE.len()))
+    };
+    assert_eq!(requete("Host: evil.example\r\n").0, 403, "Host étranger");
+    assert_eq!(
+        requete(&format!("Host: evil.example:{port}\r\n")).0,
+        403,
+        "Host étranger avec port"
+    );
+    assert_eq!(
+        requete("Host: localhost\r\nOrigin: https://evil.example\r\n").0,
+        403,
+        "Origin étrangère"
+    );
+    assert_eq!(
+        requete("Host: localhost\r\nOrigin: null\r\n").0,
+        403,
+        "Origin « null » (page isolée)"
+    );
+    assert_eq!(
+        requete("Host: 127.0.0.1.evil.example\r\n").0,
+        403,
+        "préfixe trompeur"
+    );
+    for ok in [
+        format!("Host: localhost:{port}\r\n"),
+        format!("Host: 127.0.0.1:{port}\r\n"),
+        "Host: [::1]\r\n".to_string(),
+        format!("Host: localhost\r\nOrigin: http://127.0.0.1:{port}\r\n"),
+    ] {
+        assert_eq!(requete(&ok).0, 200, "hôte local accepté : {ok:?}");
+    }
+    let _ = p.kill();
+    let _ = p.wait();
+}
+
+/// Un client qui goutte-à-goutte (un octet toutes les 2 s) ne retient pas un fil indéfiniment : le délai TOTAL d'une connexion (15 s) la coupe.
+#[test]
+fn a2a_coupe_le_client_lent_apres_un_delai_total() {
+    use std::time::{Duration, Instant};
+    let h = home();
+    let (mut p, port) = a2a(&h, &[]);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    s.write_all(b"POST / HTTP/1.1\r\nHost: localhost\r\nX-Lent: ")
+        .unwrap();
+    let debut = Instant::now();
+    let mut coupee = false;
+    while debut.elapsed() < Duration::from_secs(25) {
+        if s.write_all(b"a").is_err() {
+            coupee = true;
+            break;
+        }
+        let mut tampon = [0u8; 256];
+        if matches!(s.read(&mut tampon), Ok(0) | Ok(_)) {
+            coupee = true; // le serveur a répondu (408) ou fermé : la connexion n'est plus retenue
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    let _ = p.kill();
+    let _ = p.wait();
+    assert!(coupee, "le client lent est encore retenu après 25 s");
+    assert!(
+        debut.elapsed() < Duration::from_secs(22),
+        "coupé trop tard : {:?}",
+        debut.elapsed()
+    );
+}
+
+/// Au-delà de 64 connexions simultanées, la suivante reçoit 503 tout de suite : le serveur ne crée pas un fil par connexion sans limite.
+#[test]
+fn a2a_plafonne_les_connexions_simultanees() {
+    let h = home();
+    let (mut p, port) = a2a(&h, &[]);
+    let inactives: Vec<TcpStream> = (0..64)
+        .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (code, _) = post(port, SONDE, "");
+    drop(inactives);
+    let _ = p.kill();
+    let _ = p.wait();
+    assert_eq!(code, 503, "la 65e connexion doit être refusée (503)");
 }

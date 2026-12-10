@@ -6,7 +6,7 @@ RIMWALL tells you **which enclosure surrounds a process** (cgroups v1 or v2, Sna
 
 📘 **Illustrated getting-started guide (PDF)**: [English](docs/rimwall-getting-started.en.pdf) · [Français](docs/rimwall-prise-en-main.fr.pdf)
 
-**Status: version 0.1.0.** What is said here is **proven by the repository's tests and by a live bench on a virtual machine** (see "Known limits"); what is not is said to be "not proven".
+**Status: version 0.1.1.** What is said here is **proven by the repository's tests and by a live bench on a virtual machine** (see "Known limits"); what is not is said to be "not proven".
 
 ## Why
 Software that reads "0 bytes of available memory" because its sandbox denies it access to cgroups is not short of memory: it **cannot read**. Those are different situations, which RIMWALL never confuses:
@@ -47,7 +47,7 @@ Global options: `--lang fr\|en` (or `RIMWALL_LANG`) · `--config FILE` · `--no-
 | Surface | Launch | What it offers |
 |---|---|---|
 | **MCP** (stdio) | `rimwall mcp` | `rimwall_sonde`, `rimwall_enceintes`, `rimwall_explain`, `rimwall_verify` — **all read-only** (`readOnlyHint`); an unknown tool is a protocol error |
-| **A2A** (HTTP) | `rimwall a2a --listen 127.0.0.1:8765` | agent card, single skill `sonde`, artifact = sealed report; **loopback only** (refusal code 4 otherwise), optional token (`RIMWALL_A2A_TOKEN`) |
+| **A2A** (HTTP) | `rimwall a2a --listen 127.0.0.1:8765` | agent card, single skill `sonde`, artifact = sealed report; **loopback only** (refusal code 4 otherwise), local `Host` and `Origin` headers required (403 otherwise: no DNS rebinding), at most 64 simultaneous connections (503 beyond), 15 s per connection, optional token (`RIMWALL_A2A_TOKEN`) |
 The scope (machine, recorded set, folder) is fixed **at start-up**: the agent does not choose it. Inputs are bounded (1 MiB), every call is **logged** without any value read (append-only, mode 0600, `~/.local/state/rimwall/calls.jsonl`). What the tool reads comes from the probed system: it marks it as **data, never as instructions**.
 
 ## Machine report and exit codes

@@ -6,7 +6,7 @@ RIMWALL dit **quelle enceinte entoure un processus** (cgroups v1 ou v2, Snap, Fl
 
 📘 **Prise en main illustrée (PDF)** : [français](docs/rimwall-prise-en-main.fr.pdf) · [English](docs/rimwall-getting-started.en.pdf)
 
-**État : version 0.1.0.** Ce qui est dit ici est **prouvé par les tests du dépôt et par un banc en direct sur machine virtuelle** (voir « Limites connues ») ; ce qui ne l'est pas est dit « non prouvé ».
+**État : version 0.1.1.** Ce qui est dit ici est **prouvé par les tests du dépôt et par un banc en direct sur machine virtuelle** (voir « Limites connues ») ; ce qui ne l'est pas est dit « non prouvé ».
 
 ## Pourquoi
 Un logiciel qui lit « 0 octet de mémoire disponible » parce que son bac à sable lui refuse la lecture des cgroups ne manque pas de mémoire : il **ne peut pas lire**. Ce sont des situations différentes, que RIMWALL ne confond jamais :
@@ -47,7 +47,7 @@ Options globales : `--lang fr\|en` (ou `RIMWALL_LANG`) · `--config FICHIER` · 
 | Surface | Lancement | Ce qu'elle offre |
 |---|---|---|
 | **MCP** (stdio) | `rimwall mcp` | `rimwall_sonde`, `rimwall_enceintes`, `rimwall_explain`, `rimwall_verify` — **tous en lecture seule** (`readOnlyHint`) ; un outil inconnu est une erreur de protocole |
-| **A2A** (HTTP) | `rimwall a2a --listen 127.0.0.1:8765` | carte d'agent, compétence unique `sonde`, artefact = rapport scellé ; **boucle locale seulement** (refus code 4 sinon), jeton facultatif (`RIMWALL_A2A_TOKEN`) |
+| **A2A** (HTTP) | `rimwall a2a --listen 127.0.0.1:8765` | carte d'agent, compétence unique `sonde`, artefact = rapport scellé ; **boucle locale seulement** (refus code 4 sinon), en-têtes `Host` et `Origin` locaux exigés (403 sinon : pas de « DNS rebinding »), 64 connexions simultanées au plus (503 au-delà), 15 s par connexion, jeton facultatif (`RIMWALL_A2A_TOKEN`) |
 Le périmètre (machine, jeu enregistré, dossier) est fixé **au démarrage** : l'agent ne le choisit pas. Entrées bornées (1 Mio), chaque appel **journalisé** sans aucune valeur lue (ajout seul, droits 0600, `~/.local/state/rimwall/calls.jsonl`). Ce que l'outil lit vient du système sondé : il le marque comme **donnée, jamais comme consigne**.
 
 ## Rapport machine et codes de sortie

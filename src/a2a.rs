@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Agent A2A (HTTP/1.1 minimal, JSON-RPC). Sûreté : écoute sur la BOUCLE LOCALE seulement (refus code 4 sinon), jeton facultatif (`RIMWALL_A2A_TOKEN`),
-//! corps borné (1 Mio), lecture seule, aucun appel sortant, périmètre fixé au démarrage, une seule compétence : « sonde ».
+//! corps borné (1 Mio), en-têtes `Host` et `Origin` locaux exigés (refus 403 : un navigateur piégé par un « DNS rebinding » ne peut pas interroger l'agent),
+//! délai TOTAL par connexion (15 s) et au plus 64 connexions simultanées (503 au-delà), lecture seule, aucun appel sortant, périmètre fixé au démarrage, une seule compétence : « sonde ».
 use crate::journal::Journal;
 use crate::json::Json;
 use crate::regles::Lang;
@@ -8,11 +9,83 @@ use crate::service::{sha_du_rapport, sonder, Perimetre, VERSION};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const MAX_CORPS: usize = 1024 * 1024;
 const MAX_TACHES: usize = 100;
+/// Durée maximale d'une connexion, du premier octet à la réponse : un client qui goutte-à-goutte est coupé.
+const DELAI_TOTAL: Duration = Duration::from_secs(15);
+/// Connexions servies en même temps ; la suivante reçoit 503 sans fil supplémentaire.
+const MAX_CONNEXIONS: usize = 64;
+static ACTIVES: AtomicUsize = AtomicUsize::new(0);
+
+/// Une place de connexion : rendue quand le fil se termine, même en cas de panique.
+struct Place;
+impl Drop for Place {
+    fn drop(&mut self) {
+        ACTIVES.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Vrai si la valeur d'un en-tête `Host` ou `Origin` désigne l'hôte local (ou l'adresse d'écoute elle-même) : comparaison du NOM entier, jamais d'un préfixe.
+fn hote_local(valeur: &str, ecoute: &str) -> bool {
+    let v = valeur.trim();
+    let v = v
+        .strip_prefix("http://")
+        .or_else(|| v.strip_prefix("https://"))
+        .unwrap_or(v);
+    let v = v.split('/').next().unwrap_or("");
+    let nom = if v.starts_with('[') {
+        v.split(']')
+            .next()
+            .map(|x| format!("{x}]"))
+            .unwrap_or_default()
+    } else {
+        v.split(':').next().unwrap_or("").to_string()
+    }
+    .to_lowercase();
+    nom == "localhost" || nom == "127.0.0.1" || nom == "[::1]" || nom == ecoute
+}
+
+/// Lit UNE ligne (terminateur compris) en réarmant le délai TOTAL avant CHAQUE lecture du socket : un client qui envoie un octet toutes les 2 s sans jamais finir la ligne
+/// est coupé à l'échéance (un `read_line` ordinaire ne revient qu'à la fin de la ligne, donc ne réarme rien). `None` : délai épuisé, fin de flux ou ligne trop longue.
+fn lire_ligne(
+    l: &mut BufReader<TcpStream>,
+    armer: &dyn Fn() -> bool,
+    max: usize,
+) -> Option<String> {
+    let mut sortie: Vec<u8> = Vec::new();
+    loop {
+        if !armer() {
+            return None;
+        }
+        let (consomme, fini) = {
+            let tampon = match l.fill_buf() {
+                Ok(t) if !t.is_empty() => t,
+                _ => return None,
+            };
+            match tampon.iter().position(|&c| c == b'\n') {
+                Some(i) => {
+                    sortie.extend_from_slice(&tampon[..=i]);
+                    (i + 1, true)
+                }
+                None => {
+                    sortie.extend_from_slice(tampon);
+                    (tampon.len(), false)
+                }
+            }
+        };
+        l.consume(consomme);
+        if fini {
+            return Some(String::from_utf8_lossy(&sortie).into_owned());
+        }
+        if sortie.len() >= max {
+            return None;
+        }
+    }
+}
 
 /// Résout et valide l'adresse d'écoute : boucle locale seulement.
 pub fn adresse_locale(addr: &str) -> Result<SocketAddr, String> {
@@ -38,7 +111,10 @@ fn http(code: u16, corps: &Json) -> Vec<u8> {
         400 => "Bad Request",
         401 => "Unauthorized",
         405 => "Method Not Allowed",
+        403 => "Forbidden",
+        408 => "Request Timeout",
         413 => "Payload Too Large",
+        503 => "Service Unavailable",
         _ => "Error",
     };
     format!("HTTP/1.1 {code} {raison}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{c}", c.len()).into_bytes()
@@ -175,36 +251,47 @@ fn servir_connexion(
     j: &Journal,
     etat: &Mutex<Etat>,
 ) {
-    let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
+    let debut = Instant::now();
     let _ = flux.set_write_timeout(Some(Duration::from_secs(10)));
+    // Arme le délai de lecture sur ce qui reste du délai TOTAL (au plus 10 s par lecture) ; faux si le délai total est épuisé.
+    let socle = flux.try_clone().unwrap();
+    let armer_socle = move || match DELAI_TOTAL.checked_sub(debut.elapsed()) {
+        Some(reste) if !reste.is_zero() => socle
+            .set_read_timeout(Some(reste.min(Duration::from_secs(10))))
+            .is_ok(),
+        _ => false,
+    };
     let mut lecteur = BufReader::new(flux.try_clone().unwrap());
-    let mut ligne = String::new();
-    if lecteur
-        .by_ref()
-        .take(8192)
-        .read_line(&mut ligne)
-        .unwrap_or(0)
-        == 0
-    {
+    let Some(ligne) = lire_ligne(&mut lecteur, &armer_socle, 8192) else {
         return;
-    }
+    };
     let mut part = ligne.split_whitespace();
     let (methode, chemin) = (
         part.next().unwrap_or("").to_string(),
         part.next().unwrap_or("").to_string(),
     );
     let (mut longueur, mut auth, mut octets_entetes) = (0usize, String::new(), 0usize);
+    let (mut hote, mut origine) = (None::<String>, None::<String>);
     loop {
-        let mut h = String::new();
-        let n = lecteur.by_ref().take(8192).read_line(&mut h).unwrap_or(0);
-        octets_entetes += n;
-        if n == 0 || h == "\r\n" || h == "\n" || octets_entetes > 16 * 1024 {
+        let Some(h) = lire_ligne(&mut lecteur, &armer_socle, 8192) else {
+            let (code, msg) = if armer_socle() {
+                (400, "en-tête illisible ou trop long")
+            } else {
+                (408, "délai dépassé")
+            };
+            let _ = flux.write_all(&http(code, &rpc_erreur(&Json::Null, -32600, msg)));
+            return;
+        };
+        octets_entetes += h.len();
+        if h == "\r\n" || h == "\n" || octets_entetes > 16 * 1024 {
             break;
         }
         if let Some((k, v)) = h.split_once(':') {
             match k.trim().to_lowercase().as_str() {
                 "content-length" => longueur = v.trim().parse().unwrap_or(0),
                 "authorization" => auth = v.trim().to_string(),
+                "host" => hote = Some(v.trim().to_string()),
+                "origin" => origine = Some(v.trim().to_string()),
                 _ => {}
             }
         }
@@ -212,6 +299,26 @@ fn servir_connexion(
     let envoie = |f: &mut TcpStream, code, corps: &Json| {
         let _ = f.write_all(&http(code, corps));
     };
+    let ecoute = url
+        .trim_start_matches("http://")
+        .rsplit_once(':')
+        .map_or("", |(h, _)| h)
+        .to_lowercase();
+    if hote
+        .iter()
+        .chain(origine.iter())
+        .any(|v| !hote_local(v, &ecoute))
+    {
+        return envoie(
+            &mut flux,
+            403,
+            &rpc_erreur(
+                &Json::Null,
+                -32000,
+                "en-tête Host ou Origin non local : refusé",
+            ),
+        );
+    }
     if methode == "GET"
         && (chemin == "/.well-known/agent-card.json" || chemin == "/.well-known/agent.json")
     {
@@ -236,7 +343,7 @@ fn servir_connexion(
     if longueur > MAX_CORPS {
         let mut reste = longueur.min(16 * MAX_CORPS); // on vide ce que le client envoie avant de refuser, pour ne pas casser sa connexion
         let mut tmp = [0u8; 8192];
-        while reste > 0 {
+        while reste > 0 && armer_socle() {
             match lecteur.read(&mut tmp[..reste.min(8192)]) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => reste -= n,
@@ -249,12 +356,25 @@ fn servir_connexion(
         );
     }
     let mut corps = vec![0u8; longueur];
-    if lecteur.read_exact(&mut corps).is_err() {
-        return envoie(
-            &mut flux,
-            400,
-            &rpc_erreur(&Json::Null, -32700, "corps incomplet"),
-        );
+    let mut lus = 0;
+    while lus < longueur {
+        if !armer_socle() {
+            return envoie(
+                &mut flux,
+                408,
+                &rpc_erreur(&Json::Null, -32600, "délai dépassé"),
+            );
+        }
+        match lecteur.read(&mut corps[lus..]) {
+            Ok(0) | Err(_) => {
+                return envoie(
+                    &mut flux,
+                    400,
+                    &rpc_erreur(&Json::Null, -32700, "corps incomplet"),
+                )
+            }
+            Ok(n) => lus += n,
+        }
     }
     let req = match std::str::from_utf8(&corps)
         .ok()
@@ -314,7 +434,16 @@ pub fn servir(addr: &str, p: &Perimetre, lang: Lang) -> Result<(), String> {
         })),
         Arc::new(url),
     );
-    for flux in ecouteur.incoming().flatten() {
+    for mut flux in ecouteur.incoming().flatten() {
+        if ACTIVES.fetch_add(1, Ordering::SeqCst) >= MAX_CONNEXIONS {
+            ACTIVES.fetch_sub(1, Ordering::SeqCst);
+            let _ = flux.set_write_timeout(Some(Duration::from_secs(2)));
+            let _ = flux.write_all(&http(
+                503,
+                &rpc_erreur(&Json::Null, -32000, "trop de connexions simultanées"),
+            ));
+            continue;
+        }
         let (p, j, etat, url, jeton) = (
             p.clone(),
             j.clone(),
@@ -322,7 +451,10 @@ pub fn servir(addr: &str, p: &Perimetre, lang: Lang) -> Result<(), String> {
             url.clone(),
             jeton.clone(),
         );
-        std::thread::spawn(move || servir_connexion(flux, &p, lang, &jeton, &url, &j, &etat));
+        std::thread::spawn(move || {
+            let _place = Place;
+            servir_connexion(flux, &p, lang, &jeton, &url, &j, &etat)
+        });
     }
     Ok(())
 }

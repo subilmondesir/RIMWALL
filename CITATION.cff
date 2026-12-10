@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-version: "0.1.0"
-date-released: "2026-12-09"
+version: "0.1.1"
+date-released: "2026-12-10"
 message: "Si vous utilisez ce logiciel, merci de le citer. / If you use this software, please cite it."
 title: "RIMWALL"
 abstract: "Confinement probe: which enclosure surrounds a process, and which measurements are unreadable inside it"

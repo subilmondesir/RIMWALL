@@ -1,6 +1,6 @@
 [package]
 name = "rimwall"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Confinement probe: which enclosure surrounds a process, and which measurements are unreadable inside it"
 license = "Apache-2.0"

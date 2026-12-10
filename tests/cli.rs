@@ -10,7 +10,7 @@ fn version_et_rules() {
     let h = home();
     let v = lancer(&h, &["version"], &[]);
     assert_eq!(v.code, 0);
-    assert!(v.out.contains("0.1.0"), "{}", v.out);
+    assert!(v.out.contains("0.1.1"), "{}", v.out);
     let r = lancer(&h, &["rules"], &[]);
     assert_eq!(r.code, 0);
     assert_eq!(r.out.matches("RIMWALL-0").count(), 7, "{}", r.out);

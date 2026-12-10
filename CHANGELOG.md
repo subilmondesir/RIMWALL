@@ -2,6 +2,16 @@
 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/) ; le versionnage suit [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-10 — durcissement de l'agent A2A
+
+### Corrigé (sécurité de l'agent A2A, relevé à la relecture du code après la publication de 0.1.0)
+- **Les en-têtes `Host` et `Origin` n'étaient pas contrôlés** : une page web hostile, ouverte dans un navigateur de la même machine, pouvait viser l'agent par « DNS rebinding » (la requête portait `Host: evil.example` et recevait un rapport, réponse 200). Un nom d'hôte non local (comparé en entier, jamais par préfixe) ou une `Origin` non locale (y compris `null`) est désormais refusé en **403**, avant toute analyse.
+- **Aucun plafond de connexions** : un fil était créé par connexion, sans limite. Au plus **64 connexions simultanées** ; la suivante reçoit **503**.
+- **Aucun délai total** : le délai de 10 s s'appliquait à chaque lecture, donc un client envoyant un octet toutes les 2 s retenait un fil sans fin. Une connexion est coupée **15 s** après son ouverture (408), la ligne en cours de lecture comprise.
+- Ce qui ne change pas : boucle locale seulement, jeton facultatif, corps borné à 1 Mio, lecture seule, une seule compétence.
+- Preuves : 3 épreuves nouvelles (`tests/agents.rs`), écrites d'abord rouges sur le code de 0.1.0, puis vertes ; 5 mutants nouveaux (21 au total) ; la première correction du délai a été mise en échec par l'épreuve (la lecture d'une ligne ne revenait qu'à son terme) et refaite.
+- Les guides PDF (`docs/*.pdf`) restent ceux de 0.1.0 : ils ne décrivent pas ces trois gardes ; le README, lui, les dit.
+
 ## [0.1.0] - 2026-12-09 — première version
 
 ### Ajouté

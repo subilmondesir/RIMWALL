@@ -1,0 +1,9 @@
+# Mises à jour automatiques (Dependabot) : une fois par semaine, jamais fusionnées sans relecture ni CI verte.
+# Les actions de la CI sont épinglées par empreinte de commit : Dependabot propose la nouvelle empreinte avec son numéro de version en commentaire.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"   # la CI (actions épinglées par empreinte)
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  # Pas d'écosystème « cargo » : RIMWALL n'a aucune dépendance Cargo (promesse du README) ; en ajouter une impose d'ajouter cet écosystème ici.
